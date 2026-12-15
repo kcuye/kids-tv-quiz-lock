@@ -1,0 +1,28 @@
+# 编译产物
+build/
+build_home/
+*.apk
+*.dex
+*.class
+
+# 签名密钥（切勿提交）
+*.keystore
+*.jks
+
+# 备份与旧版残留
+backup_*/
+src_backup_*/
+*.bak
+*.bak_*
+
+# 测试脚本与截图
+test_*.py
+*_test.py
+*.png
+*.jpg
+
+# 系统/编辑器
+.DS_Store
+Thumbs.db
+*.iml
+.idea/

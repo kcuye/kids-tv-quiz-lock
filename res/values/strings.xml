@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_desc">答题看电视开机自启辅助服务</string>
+    <string name="ime_label">答题看电视输入法</string>
+</resources>
