@@ -2,7 +2,10 @@
 
 一套面向小米 / 红米电视（Android 9）的**软约束**工具：开机后先答对 5 道五年级课内题才能看电视，看满 20 分钟再次答题。全程**无需 Root、不改系统分区**。
 
-配套的完整技术手册见 [`答题看电视-完整方案手册.html`](答题看电视-完整方案手册.html)（直接用浏览器打开）。
+配套文档：
+- 📦 **预编译安装包**：[`releases/kidslock_home.apk`](releases/kidslock_home.apk)（已编译签名，可直接安装）
+- 🔧 **初次安装方法**：[`初次安装方法.md`](初次安装方法.md)（从零部署五步走，推荐先看这个）
+- 📖 **完整技术手册**：[`答题看电视-完整方案手册.html`](答题看电视-完整方案手册.html)（原理、日志、排障）
 
 ## 功能
 
@@ -26,6 +29,8 @@
 ├── res/                         # 无障碍 / 输入法配置字符串
 ├── gen_questions.py             # 1000 题题库生成脚本
 ├── build.sh                     # 可移植编译脚本（需自备 Android SDK 与 keystore）
+├── releases/kidslock_home.apk   # 已编译签名的安装包（可直接装）
+├── 初次安装方法.md               # 从零部署五步走
 ├── 答题看电视-完整方案手册.html  # 完整设计与排障手册
 └── .gitignore
 ```
@@ -45,13 +50,17 @@ export JAVA_HOME=/path/to/jdk
 
 ## 安装与设为 HOME
 
+不想自己编译？直接用仓库里的 `releases/kidslock_home.apk`，按 [`初次安装方法.md`](初次安装方法.md) 五步走完即可（连接安装 → 设为 HOME → 授予两权限 → 启用无障碍 → 验证重启）。
+
+自己编译后安装：
+
 ```bash
 adb connect 电视IP:5555
 adb install -r build/kidslock.apk
 adb shell cmd package set-home-activity --user 0 com.ts.launcher/com.ts.launcher.MainActivity
 ```
 
-详细部署、验证与排障步骤见 HTML 手册。
+详细部署、验证与排障步骤见 [`初次安装方法.md`](初次安装方法.md) 和 HTML 手册。
 
 ## ⚠️ 安全提示
 

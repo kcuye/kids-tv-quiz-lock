@@ -2,6 +2,7 @@
 build/
 build_home/
 *.apk
+!releases/*.apk
 *.dex
 *.class
 
