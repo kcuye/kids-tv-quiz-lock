@@ -29,6 +29,7 @@ public class WrongHttpService extends Service {
     private static final int PORT = 8765;
     private static final String TAG = "WrongHttp";
     private static final String PARENT_PIN = "381820047"; // 家长模式密码（9 位）
+    private static final String IMPORT_TOKEN = "kidslock-import-2026"; // 历史时段导入令牌
     private static final String CHANNEL_ID = "kidslock_wrong_http";
     private static final int NOTIFY_ID = 9001;
     private ServerSocket server;
@@ -219,6 +220,24 @@ public class WrongHttpService extends Service {
                 ctype = "application/json; charset=utf-8";
             } else if (path.equals("/screentime.json")) {
                 body = ScreenTimeStore.today(this).toString().getBytes(StandardCharsets.UTF_8);
+                ctype = "application/json; charset=utf-8";
+            } else if (path.equals("/import")) {
+                String result;
+                if (!IMPORT_TOKEN.equals(formValue(query, "token"))) {
+                    result = "{\"ok\":false,\"msg\":\"bad token\"}";
+                } else {
+                    try {
+                        JSONObject o = new JSONObject(postBody);
+                        String date = o.optString("date");
+                        JSONArray segs = o.optJSONArray("segments");
+                        long activeStart = o.optLong("activeStart", 0);
+                        ScreenTimeStore.importDay(this, date, segs, activeStart);
+                        result = "{\"ok\":true,\"msg\":\"imported\"}";
+                    } catch (Throwable t) {
+                        result = "{\"ok\":false,\"msg\":\"bad json: " + t + "\"}";
+                    }
+                }
+                body = result.getBytes(StandardCharsets.UTF_8);
                 ctype = "application/json; charset=utf-8";
             } else {
                 body = page(this).getBytes(StandardCharsets.UTF_8);

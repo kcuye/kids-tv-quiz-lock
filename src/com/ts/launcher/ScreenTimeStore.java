@@ -100,6 +100,43 @@ public final class ScreenTimeStore {
         } catch (Throwable ignore) { }
     }
 
+    /**
+     * 导入历史时段（补录统计功能启用前的记录）。
+     * segments: [[start,end],...] 已完成时段；activeStart: 当前亮屏起点（0 表示当前灭屏）。
+     * 按 start 去重，重复导入不会产生重复段。
+     */
+    public static void importDay(Context c, String date, JSONArray segments, long activeStart) {
+        synchronized (LOCK) {
+            try {
+                SharedPreferences s = sp(c);
+                JSONObject days;
+                try { days = new JSONObject(s.getString(KEY_DAYS, "{}")); }
+                catch (Throwable t) { days = new JSONObject(); }
+                JSONArray arr = days.optJSONArray(date);
+                if (arr == null) { arr = new JSONArray(); days.put(date, arr); }
+                java.util.HashSet<Long> starts = new java.util.HashSet<>();
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONArray p = arr.optJSONArray(i);
+                    if (p != null && p.length() >= 1) starts.add(p.optLong(0));
+                }
+                if (segments != null) {
+                    for (int i = 0; i < segments.length(); i++) {
+                        JSONArray p = segments.optJSONArray(i);
+                        if (p == null || p.length() < 2) continue;
+                        long st = p.optLong(0), en = p.optLong(1);
+                        if (en <= st || starts.contains(st)) continue;
+                        arr.put(new JSONArray().put(st).put(en));
+                        starts.add(st);
+                    }
+                }
+                pruneOld(days);
+                android.content.SharedPreferences.Editor ed = s.edit().putString(KEY_DAYS, days.toString());
+                if (activeStart > 0) ed.putLong(KEY_ON_AT, activeStart);
+                ed.commit();
+            } catch (Throwable ignore) { }
+        }
+    }
+
     /** 清理超过 7 天的历史 */
     private static void pruneOld(JSONObject days) {
         try {

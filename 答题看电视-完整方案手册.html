@@ -126,6 +126,7 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:20px 26px 40p
       <span class="badge g">● 已落地并验证通过</span>
       <span class="badge g">v6：待机唤醒必回答题（修复答题消失）</span>
       <span class="badge g">v7：错题页内嵌当日亮屏时长图表</span>
+      <span class="badge g">v8：历史时段导入接口（补录启用前记录）</span>
       <span class="badge g">v5：开机答题去重（修复答两次）</span>
       <span class="badge g">v4：按场景放行 + 家长模式免答题</span>
       <span class="badge g">v2：常驻错题服务 + 答错学习 + 连错重置</span>
@@ -309,10 +310,13 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:20px 26px 40p
     <tr><td><code>/export.csv</code></td><td>下载 CSV（带 UTF-8 BOM，Excel 直接打开不乱码）</td></tr>
     <tr><td><code>/api.json</code></td><td>JSON 原始数据，便于程序化处理</td></tr>
     <tr><td><code>/screentime.json</code></td><td><strong>v7 新增</strong>：当日亮屏时段与总时长（date / count / totalMinutes / totalLabel / segments）</td></tr>
+    <tr><td><code>/import?token=…</code></td><td><strong>v8 新增</strong>：POST 导入历史时段（补录统计启用前的记录）。body 为 JSON <code>{"date":"YYYY-MM-DD","segments":[[startMs,endMs],…],"activeStart":ms}</code>，按 start 去重；token 为 <code>kidslock-import-2026</code></td></tr>
     <tr><td><code>/clear?confirm=1</code></td><td>清空全部错题（网页上有带确认的按钮）</td></tr>
   </table>
   <div class="ok"><b>v7：错题页内嵌「今日亮屏时长」图表</b>
-  电视端 <code>ScreenTimeStore</code> 常驻记录亮灭屏时段：亮屏记起点、灭屏落一段，跨午夜自动拆分到两天，只保留最近 7 天。错题网页每次打开都实时读当天数据，用<strong>纯内联 SVG</strong> 画横向柱状图（蓝=已完成时段、绿=当前进行中），不依赖任何外网 CDN，局域网离线可用；也可直接读 <code>/screentime.json</code>。这样每天自动统计、无需手工抓取。注意：统计从安装 v7 起算，安装前时段无法追溯；shell 无法伪造 <code>SCREEN_ON/OFF</code> 广播（被系统拒绝），真机靠物理亮灭屏触发。</div>
+  电视端 <code>ScreenTimeStore</code> 常驻记录亮灭屏时段：亮屏记起点、灭屏落一段，跨午夜自动拆分到两天，只保留最近 7 天。错题网页每次打开都实时读当天数据，用<strong>纯内联 SVG</strong> 画横向柱状图（蓝=已完成时段、绿=当前进行中），不依赖任何外网 CDN，局域网离线可用；也可直接读 <code>/screentime.json</code>。这样每天自动统计、无需手工抓取。shell 无法伪造 <code>SCREEN_ON/OFF</code> 广播（被系统拒绝），真机靠物理亮灭屏触发。</div>
+  <div class="ok"><b>v8：历史时段导入（补录启用前的记录）</b>
+  统计只能从装 v7 那一刻起算，之前的亮灭屏 App 无法自己采集（普通应用读不了 logcat）。新增带 token 的 <code>POST /import</code> 接口，可从电视 <code>logcat -b events</code> 的 <code>screen_toggled</code> 序列解析出历史时段后批量补录，按 start 去重、重复导入无害。首次启用时用这招把当天早些时候的记录补齐：本次已补录今天 14:53–17:23 共 4 段，加上进行中一段合计 5 段、约 1 小时 59 分。<code>ScreenReceiver</code> 为静态+动态双注册，装 v7 之后每天的时段均自动采集，无需再导入。</div>
   <div class="warn"><b>安卓网络坑（已修复，改动前请勿回退）</b>
   ① 直接 <code>new InetSocketAddress(PORT)</code> 在这台电视上会建 IPv6 通配 socket，IPv4 客户端能连上但收发不了数据（curl 返回 HTTP 000）→ 用 <code>InetAddress.getByAddress(new byte[]{0,0,0,0})</code> 强制 IPv4。<br>
   ② <code>onCreate</code> 和 <code>onStartCommand</code> 都会调 startServer，第二个线程 bind 失败会把 <code>running</code> 置 false，导致第一个线程的 accept 循环退出，socket 残留 LISTEN 却无人处理 → 加 <code>synchronized</code> + <code>starting</code> 标志 + 局部 ServerSocket 变量。<br>
@@ -363,14 +367,14 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:20px 26px 40p
     <tr><td><code>MainActivity.java</code></td><td>答题主逻辑（380 行），含全部常量、放行、防绕过、高亮、闹钟</td></tr>
     <tr><td><code>BootReceiver.java</code></td><td>开机/待机唤醒统一入口：重置解锁态 + 强制置顶答题 + isSelectedHome 校验</td></tr>
     <tr><td><code>ScreenReceiver.java</code></td><td>v6 新增：亮灭屏接收器（复用 BootReceiver 逻辑，不带 BOOT 权限）；v7 驱动亮屏统计</td></tr>
-    <tr><td><code>ScreenTimeStore.java</code></td><td>v7 新增：按天持久化亮屏时段，跨午夜拆分，提供当日统计</td></tr>
+    <tr><td><code>ScreenTimeStore.java</code></td><td>v7 新增：按天持久化亮屏时段，跨午夜拆分，提供当日统计；v8 新增 <code>importDay()</code> 历史时段导入</td></tr>
     <tr><td><code>TimerReceiver.java</code></td><td>20 分钟闹钟到点处理，携带 source=timer 与答题前前台应用信息</td></tr>
     <tr><td><code>StateStore.java</code></td><td>v4 新增：家长模式开关 + 最近前台窗口记录；v6 新增熄屏时刻记录（SharedPreferences <code>kidslock_state</code>）</td></tr>
     <tr><td><code>GuardService.java</code></td><td>前台看门狗 + 无障碍列表自愈</td></tr>
     <tr><td><code>KidsAccessibilityService.java</code></td><td>无障碍服务 + healAccessibilityList() + 记录最近前台窗口供答题后返回</td></tr>
     <tr><td><code>AppCtx.java</code></td><td>Application：进程启动自愈 + 启动 HTTP 服务 + v6 动态注册亮灭屏接收器</td></tr>
     <tr><td><code>WrongStore.java</code></td><td>错题存储（SharedPreferences + JSON）</td></tr>
-    <tr><td><code>WrongHttpService.java</code></td><td>局域网 HTTP 导出服务 + 家长模式 <code>/parent</code> 路由 + v7 亮屏图表 <code>/screentime.json</code></td></tr>
+    <tr><td><code>WrongHttpService.java</code></td><td>局域网 HTTP 导出服务 + 家长模式 <code>/parent</code> 路由 + v7 亮屏图表 <code>/screentime.json</code> + v8 历史导入 <code>/import</code></td></tr>
     <tr><td><code>KidsIME.java</code></td><td>输入法探索遗留，当前不生效，可删除但无需动</td></tr>
   </table>
   <p>资源文件：<code>res/xml/accessibility_config.xml</code>、<code>res/xml/input_method.xml</code>、<code>res/values/strings.xml</code>。相关脚本：<code>build_home.sh</code>（编译）、<code>gen_questions.py</code>（生成题库）、<code>D:\android-build\auto_answer_home.py</code>（自动答题测试，题库路径指向新版）。</p>
@@ -486,7 +490,7 @@ adb shell pm uninstall com.ts.launcher        <span class="c"># 如需彻底卸�
     <tr><td>ADB 连不上 / unauthorized</td><td>重启后开关被重置 → 到设置重开；弹窗不显示 → 停掉后台 connect 循环，<code>kill-server</code> 后重连，弹窗需在 ADB 设置页前台。</td></tr>
     <tr><td>错题网页打不开（HTTP 000）</td><td>服务绑定到了 IPv6 socket 或重复启动。确认用的是修复版（绑定实际 IPv4 + synchronized）；确认进程未被 force-stop；电脑代理绕过内网。</td></tr>
     <tr><td>CSV 打开中文乱码</td><td>确认用修复版（CSV 带 UTF-8 BOM）；用 Excel 而非记事本打开。</td></tr>
-    <tr><td>亮屏时长图表为空 / 只有安装后一段</td><td>统计从安装 v7 起算，安装前的时段无法追溯；屏幕点亮后自动开始记录，每天 0 点自动重置。可访问 <code>/screentime.json</code> 看原始数据。shell 用 <code>am broadcast SCREEN_ON/OFF</code> 会被系统拒绝，需真实按遥控器亮灭屏才会落段。</td></tr>
+    <tr><td>亮屏时长图表为空 / 只有安装后一段</td><td>统计从安装 v7 起算，安装前的时段 App 无法自己采集（读不了 logcat）。可用 v8 的 <code>POST /import?token=kidslock-import-2026</code> 把 <code>logcat -b events</code> 里 <code>screen_toggled</code> 解析出的历史时段补录进去；装 v7 之后每天自动记录、0 点重置。可访问 <code>/screentime.json</code> 看原始数据。shell 用 <code>am broadcast SCREEN_ON/OFF</code> 会被系统拒绝，需真实按遥控器亮灭屏才会落段。</td></tr>
     <tr><td>覆盖安装失败</td><td>签名不一致或包名冲突。始终用同一 <code>debug.keystore</code> 签名；旧包 com.example.kidslock 若残留先卸载。</td></tr>
     <tr><td>开启「TV 纯净版 / 极简系统」后异常</td><td>已知该切换会重置 HOME 等设置。实测答题锁经受住了切换；若异常按第一条重设 HOME 即可。</td></tr>
   </table>
