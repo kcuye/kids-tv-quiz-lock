@@ -49,6 +49,17 @@
             </intent-filter>
         </receiver>
 
+        <!-- v6 待机唤醒：亮灭屏广播不能套 RECEIVE_BOOT_COMPLETED 权限，单独注册 -->
+        <receiver
+            android:name=".ScreenReceiver"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.SCREEN_OFF" />
+                <action android:name="android.intent.action.SCREEN_ON" />
+            </intent-filter>
+        </receiver>
+
         <receiver
             android:name=".TimerReceiver"
             android:enabled="true"

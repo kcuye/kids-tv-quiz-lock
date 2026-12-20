@@ -3,10 +3,13 @@ package com.ts.launcher;
 import android.app.Application;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 
 /** 全局 Context，供守护服务/静态拉回使用；进程启动时自愈无障碍启用列表 */
 public class AppCtx extends Application {
     private static Context ctx;
+    private final ScreenReceiver screenReceiver = new ScreenReceiver();
+
     @Override public void onCreate() {
         super.onCreate();
         ctx = getApplicationContext();
@@ -15,6 +18,16 @@ public class AppCtx extends Application {
         KidsAccessibilityService.healAccessibilityList(ctx);
         // 启动局域网错题库导出服务（进程一活即可从电脑浏览器访问）
         try { ctx.startService(new Intent(ctx, WrongHttpService.class)); } catch (Throwable ignore) { }
+
+        // ★v6★ 动态注册亮灭屏：Android 9 对静态隐式广播有限制，
+        // 进程常驻期间用动态注册兜底，确保待机唤醒一定能走到重新锁定逻辑。
+        try {
+            IntentFilter f = new IntentFilter();
+            f.addAction(Intent.ACTION_SCREEN_OFF);
+            f.addAction(Intent.ACTION_SCREEN_ON);
+            registerReceiver(screenReceiver, f);
+        } catch (Throwable ignore) { }
     }
+
     public static Context get() { return ctx; }
 }

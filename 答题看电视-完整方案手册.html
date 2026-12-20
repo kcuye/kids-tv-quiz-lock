@@ -124,6 +124,7 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:20px 26px 40p
     <div class="sub">红米电视 MiTV-ASTP0（mulan）· 五年级孩子「答对题才能看电视」软约束系统 · 从零到落地的全套技术档案</div>
     <div class="badges">
       <span class="badge g">● 已落地并验证通过</span>
+      <span class="badge g">v6：待机唤醒必回答题（修复答题消失）</span>
       <span class="badge g">v5：开机答题去重（修复答两次）</span>
       <span class="badge g">v4：按场景放行 + 家长模式免答题</span>
       <span class="badge g">v2：常驻错题服务 + 答错学习 + 连错重置</span>
@@ -242,11 +243,12 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:20px 26px 40p
   <table>
     <tr><th>组件</th><th>类型</th><th>职责</th></tr>
     <tr><td><code>MainActivity</code></td><td>Activity</td><td>答题主界面。5 题放行、随机出题、遥控器高亮与防抖、防返回/Home/最近任务绕过、20 分钟闹钟的取消与设置、答错记录入库。</td></tr>
-    <tr><td><code>BootReceiver</code></td><td>Receiver</td><td>开机 / 待机唤醒时补一次显式启动；先校验自己是当前选定 HOME 才动作，避免误触发。</td></tr>
+    <tr><td><code>BootReceiver</code></td><td>Receiver</td><td>开机 / 重启 / 待机唤醒统一入口：无条件重置放行状态、取消旧闹钟、发带 <code>force_reset</code> 的 Intent 强制置顶答题界面；先校验自己是当前选定 HOME 才动作。</td></tr>
+    <tr><td><code>ScreenReceiver</code></td><td>Receiver</td><td><strong>v6 新增</strong>。单独接收 <code>SCREEN_OFF</code>/<code>SCREEN_ON</code>（不套 BOOT 权限），配合 AppCtx 的动态注册，熄屏超过 2 秒的唤醒视为待机，重新锁定并要求答题。</td></tr>
     <tr><td><code>TimerReceiver</code></td><td>Receiver</td><td>收到 20 分钟闹钟后重置解锁态、启动守护服务、把答题界面拉回前台。</td></tr>
     <tr><td><code>GuardService</code></td><td>Service</td><td>前台看门狗。未解锁且界面不在前台时，用 <code>moveTaskToFront</code> 拉回答题界面；周期自愈无障碍列表。</td></tr>
     <tr><td><code>KidsAccessibilityService</code></td><td>无障碍服务</td><td>系统开机时绑定它，作为保底拉起链路；自愈被系统覆盖的无障碍列表。能力位为 0，不监听不做任何操作。</td></tr>
-    <tr><td><code>AppCtx</code></td><td>Application</td><td>进程启动时自愈无障碍列表，并启动局域网错题 HTTP 服务。</td></tr>
+    <tr><td><code>AppCtx</code></td><td>Application</td><td>进程启动时自愈无障碍列表、启动局域网错题 HTTP 服务，并<strong>动态注册</strong>亮灭屏接收器，兜底 Android 9 对静态隐式广播的限制。</td></tr>
     <tr><td><code>WrongStore</code></td><td>工具类</td><td>错题存取。SharedPreferences 存 JSON 数组，按题干去重并累加错误次数。</td></tr>
     <tr><td><code>WrongHttpService</code></td><td>Service</td><td>局域网 HTTP 服务，端口 8765，提供错题网页 / CSV / JSON / 清空。</td></tr>
     <tr><td><code>KidsIME</code></td><td>输入法</td><td>探索冷启动的历史遗留，当前不作为默认输入法、不生效、无副作用。可忽略。</td></tr>
@@ -254,7 +256,7 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:20px 26px 40p
 
   <h3>权限与清单要点</h3>
   <p>Manifest 里声明的关键权限：<code>RECEIVE_BOOT_COMPLETED</code>、<code>FOREGROUND_SERVICE</code>、<code>WAKE_LOCK</code>、<code>BIND_ACCESSIBILITY_SERVICE</code>、<code>WRITE_SECURE_SETTINGS</code>、<code>REORDER_TASKS</code>、<code>BIND_INPUT_METHOD</code>、<code>INTERNET</code>。其中 <code>WRITE_SECURE_SETTINGS</code> 和 <code>REORDER_TASKS</code> 需 ADB 额外授予（见 §7）。</p>
-  <p>MainActivity 带两组 intent-filter：一组 <code>LAUNCHER</code>（桌面图标），一组 <code>HOME</code>+<code>DEFAULT</code>（成为默认桌面）。BootReceiver 监听三个 action：<code>BOOT_COMPLETED</code>、<code>LOCKED_BOOT_COMPLETED</code>、以及小米特有的待机唤醒 <code>mitv.action.STR_BOOT_COMPLETED</code>。</p>
+  <p>MainActivity 带两组 intent-filter：一组 <code>LAUNCHER</code>（桌面图标），一组 <code>HOME</code>+<code>DEFAULT</code>（成为默认桌面）。BootReceiver 监听三个 action：<code>BOOT_COMPLETED</code>、<code>LOCKED_BOOT_COMPLETED</code>、以及小米特有的待机唤醒 <code>mitv.action.STR_BOOT_COMPLETED</code>。v6 新增独立的 <code>ScreenReceiver</code>（<code>SCREEN_OFF</code>/<code>SCREEN_ON</code>）——注意它<strong>不能</strong>套 <code>RECEIVE_BOOT_COMPLETED</code> 权限，否则系统发亮灭屏广播时会被权限过滤掉；同时在 AppCtx 中动态注册一份，防止 Android 9 限制静态隐式广播。</p>
 </section>
 
 <!-- 4 -->
@@ -354,12 +356,13 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:20px 26px 40p
     <tr><th>文件</th><th>说明</th></tr>
     <tr><td><code>Questions.java</code></td><td>1000 道题的数据（由 gen_questions.py 生成），含 Q 数据结构</td></tr>
     <tr><td><code>MainActivity.java</code></td><td>答题主逻辑（380 行），含全部常量、放行、防绕过、高亮、闹钟</td></tr>
-    <tr><td><code>BootReceiver.java</code></td><td>开机/待机唤醒自启 + isSelectedHome 校验</td></tr>
+    <tr><td><code>BootReceiver.java</code></td><td>开机/待机唤醒统一入口：重置解锁态 + 强制置顶答题 + isSelectedHome 校验</td></tr>
+    <tr><td><code>ScreenReceiver.java</code></td><td>v6 新增：亮灭屏接收器（复用 BootReceiver 逻辑，不带 BOOT 权限）</td></tr>
     <tr><td><code>TimerReceiver.java</code></td><td>20 分钟闹钟到点处理，携带 source=timer 与答题前前台应用信息</td></tr>
-    <tr><td><code>StateStore.java</code></td><td>v4 新增：家长模式开关 + 最近前台窗口记录（SharedPreferences <code>kidslock_state</code>）</td></tr>
+    <tr><td><code>StateStore.java</code></td><td>v4 新增：家长模式开关 + 最近前台窗口记录；v6 新增熄屏时刻记录（SharedPreferences <code>kidslock_state</code>）</td></tr>
     <tr><td><code>GuardService.java</code></td><td>前台看门狗 + 无障碍列表自愈</td></tr>
     <tr><td><code>KidsAccessibilityService.java</code></td><td>无障碍服务 + healAccessibilityList() + 记录最近前台窗口供答题后返回</td></tr>
-    <tr><td><code>AppCtx.java</code></td><td>Application：进程启动自愈 + 启动 HTTP 服务</td></tr>
+    <tr><td><code>AppCtx.java</code></td><td>Application：进程启动自愈 + 启动 HTTP 服务 + v6 动态注册亮灭屏接收器</td></tr>
     <tr><td><code>WrongStore.java</code></td><td>错题存储（SharedPreferences + JSON）</td></tr>
     <tr><td><code>WrongHttpService.java</code></td><td>局域网 HTTP 导出服务 + 家长模式 <code>/parent</code> 路由</td></tr>
     <tr><td><code>KidsIME.java</code></td><td>输入法探索遗留，当前不生效，可删除但无需动</td></tr>
@@ -468,6 +471,7 @@ adb shell pm uninstall com.ts.launcher        <span class="c"># 如需彻底卸�
     <tr><th>现象</th><th>原因 / 处理</th></tr>
     <tr><td>开机没进答题界面，停在小米桌面</td><td>HOME 被重置了。ADB 连上后重设：<code>cmd package set-home-activity --user 0 com.ts.launcher/com.ts.launcher.MainActivity</code>，再用 <code>resolve-activity</code> 确认。</td></tr>
     <tr><td>答完 5 题后黑屏</td><td>放行目标用了带 signature 权限的 <code>MainActivityUserMode</code>。确认 <code>launchRealHome()</code> 用的是别名 <code>com.mitv.tvhome.MainActivity</code>，重装修复版。</td></tr>
+    <tr><td><strong>答题中关机/待机，再开机答题消失</strong></td><td><strong>v6 已修复</strong>。两个成因：① 进程存活时 <code>sUnlocked=true</code> 残留，系统按 HOME 无 extra 拉起 <code>MainActivity</code>，<code>onCreate</code> 直接 <code>launchRealHome()</code> 跳桌面；② 旧 <code>BootReceiver</code> 见 <code>isQuizActive()</code> 为真就跳过补拉，桌面盖住答题界面。修复：统一由 <code>handleResume()</code> 调 <code>resetForNewSession()</code> 无条件解除放行，并发带 <code>EXTRA_FORCE_RESET</code> 的 Intent 强制置顶；正在答题保留原题与进度，已解锁则重新抽题；另加 <code>SCREEN_OFF/ON</code> 双注册（静态+动态）与 Activity 侧熄屏时长兜底。真机验证三种场景均通过。</td></tr>
     <tr><td>开机后一天内答题出现两次 / 刚答的题被换掉</td><td><strong>v5 已修复</strong>。三个成因：① 系统按 HOME 自动拉起 + <code>BootReceiver</code> 补拉，两个带 boot extra 的启动在几秒内先后到达；② <code>TimerReceiver</code> 里 <code>startActivity</code> 和 <code>bringToFront</code> 各发一次带 timer extra 的启动；③ 关机前设的 20 分钟 RTC 闹钟开机补发，叠加成 timer 答题。修复：<code>onNewIntent</code> 对「正在答题且来源未变」的重复启动直接忽略；<code>BootReceiver</code> 先 <code>cancelNextQuiz()</code> 且检测到答题已激活则跳过补拉；<code>TimerReceiver</code> 只启动一次。日志标志：<code>duplicate start ignored</code> / <code>quiz already active, skip duplicate start</code>。</td></tr>
     <tr><td>看直播中途答题结束回到桌面（应回直播）</td><td>timer 来源的 <code>resumePkg</code> 被无 extra 的拉回前台 Intent 清掉了。确认 <code>applyIntent/onNewIntent</code> 只在带 <code>EXTRA_SOURCE</code> 时更新来源；并确认 <code>resolveResumableComponent()</code> 能解析直播 <code>PlayActivity</code>（无 LAUNCHER，需 <code>queryIntentActivities</code> 兜底）。</td></tr>
     <tr><td>家长模式开启后重启又要求答题</td><td>这是预期行为：家长模式「本次观看有效」，重启/关机/待机后由 <code>BootReceiver</code> 调 <code>clearParentMode()</code> 清除。需重新输密码开启。</td></tr>
@@ -499,6 +503,7 @@ adb shell pm uninstall com.ts.launcher        <span class="c"># 如需彻底卸�
     <li><strong>无 extra 拉回前台（v4 大坑）</strong>：看门狗/无障碍的 <code>bringToFront()</code> 用无 extra Intent，若 <code>applyIntent/onNewIntent</code> 不判断 <code>EXTRA_SOURCE</code> 是否存在，会把 timer 来源误判为 boot、清空 resumePkg 并反复重建题目——务必只在带 source extra 时更新状态。</li>
     <li><strong>家长模式本次有效（v4）</strong>：<code>parent_mode</code> 存 SharedPreferences，开启时立即放行且跳过闹钟；<code>BootReceiver</code> 在开机/重启/待机唤醒时 <code>clearParentMode()</code>，天然满足「重启失效」。密码 <code>PARENT_PIN</code> 与表单位数必须都是 9 位。</li>
     <li><strong>开机答两次（v5 大坑）</strong>：开机瞬间答题界面会被多条链路同时拉起——系统按 HOME 自动启动（uid 0）、<code>BootReceiver</code> 的 BOOT_COMPLETED 补拉、无障碍/输入法服务延迟拉起，外加关机前遗留的 20 分钟 RTC 闹钟开机补发。任一「带 source extra 的重复启动」进入 <code>onNewIntent</code> 都会触发 <code>buildQuiz()</code> 重新抽题，用户就看到答了两次。三处修复缺一不可：① <code>onNewIntent</code> 里「未解锁 + 已有题目 + 来源未变」直接忽略（幂等）；② <code>BootReceiver</code> 先 <code>cancelNextQuiz()</code> 再判断 <code>isQuizActive()</code>，已激活就跳过补拉；③ <code>TimerReceiver</code> 删掉 <code>bringToFront(i)</code> 只留一次 <code>startActivity</code>；另外 <code>bringToFront</code> 在界面已前台时只做 <code>moveTaskToFront</code>。真机重启验证：HOME 拉起 1 次、BootReceiver 打印 skip、闹钟为 0、bringToFront 风暴 0 次。</li>
+    <li><strong>待机后答题消失（v6 大坑）</strong>：进程没死时 <code>sUnlocked</code> 是内存态，待机/关机唤醒后仍残留 true；系统按 HOME 拉起 <code>MainActivity</code> 不带任何 extra，<code>onCreate</code> 一看已解锁就 <code>launchRealHome()</code> 跳桌面，答题就没了。同时旧版 <code>isQuizActive()</code> 为真就跳过补拉，桌面会盖住答题界面。修复要点：① 唤醒事件（BOOT/STR/SCREEN_ON）统一走 <code>handleResume()</code>，先 <code>resetForNewSession()</code> 无条件解除放行；② 强制发带 <code>EXTRA_FORCE_RESET</code> 的 Intent，<code>onCreate/onNewIntent</code> 见此标记就重建状态并置顶（不能用「已在前台」做跳过优化）；③ 已解锁→重建题目，正在答题→保留原题与进度；④ <code>SCREEN_OFF/ON</code> 必须单独注册、不能带 BOOT 权限，且 Android 9 下要静态+动态双注册；⑤ Activity 侧再以「熄屏超过 2 秒」做兜底，防止广播没送到。<code>am broadcast</code> 无法伪造 <code>SCREEN_ON</code>（shell uid 被拒），真机验证可直接 <code>am start -n com.ts.launcher/.MainActivity --ez force_reset true --es quiz_source boot</code>。</li>
   </ol>
 </section>
 

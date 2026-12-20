@@ -14,6 +14,7 @@ public final class StateStore {
     private static final String KEY_LAST_FG_PKG = "last_fg_pkg";
     private static final String KEY_LAST_FG_CLS = "last_fg_cls";
     private static final String KEY_LAST_FG_TIME = "last_fg_time";
+    private static final String KEY_SCREEN_OFF_AT = "screen_off_at";
     private static final Object LOCK = new Object();
 
     private StateStore() {}
@@ -39,6 +40,30 @@ public final class StateStore {
 
     /** 清除家长模式（开机/重启/待机恢复时调用） */
     public static void clearParentMode(Context c) { setParentMode(c, false); }
+
+    /** 记录熄屏时刻：用来区分「待机唤醒」与「短暂亮灭屏」 */
+    public static void markScreenOff(Context c) {
+        synchronized (LOCK) {
+            try { sp(c).edit().putLong(KEY_SCREEN_OFF_AT, System.currentTimeMillis()).commit(); }
+            catch (Throwable ignore) { }
+        }
+    }
+
+    /** 取熄屏时刻；0 表示未记录。亮屏后由调用方决定是否清零。 */
+    public static long getScreenOffAt(Context c) {
+        synchronized (LOCK) {
+            try { return sp(c).getLong(KEY_SCREEN_OFF_AT, 0); }
+            catch (Throwable t) { return 0; }
+        }
+    }
+
+    /** 清除熄屏时刻（已按待机处理过，避免重复触发） */
+    public static void clearScreenOff(Context c) {
+        synchronized (LOCK) {
+            try { sp(c).edit().putLong(KEY_SCREEN_OFF_AT, 0).commit(); }
+            catch (Throwable ignore) { }
+        }
+    }
 
     /** 记录最近的前台非本应用窗口（由无障碍服务调用） */
     public static void setLastForeground(Context c, String pkg, String cls) {

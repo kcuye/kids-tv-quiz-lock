@@ -11,6 +11,8 @@ public class TimerReceiver extends BroadcastReceiver {
     public static final String EXTRA_RESUME_CLS = "resume_cls";
     public static final String SOURCE_TIMER = "timer";
     public static final String SOURCE_BOOT = "boot";
+    /** 开机/待机唤醒标记：强制重置放行状态并置顶答题，即使进程内 sUnlocked 残留 */
+    public static final String EXTRA_FORCE_RESET = "force_reset";
 
     @Override
     public void onReceive(Context context, Intent intent) {

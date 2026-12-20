@@ -38,6 +38,7 @@ public class MainActivity extends Activity {
     private String quizSource = TimerReceiver.SOURCE_BOOT; // boot=开机/重启/待机答题；timer=看满20分钟答题
     private String resumePkg = null;                       // 定时答题前正在播放的应用包名
     private String resumeCls = null;                       // 定时答题前正在播放的 Activity 类名
+    private boolean needsRebuild = false;                  // 待机唤醒时若此前已解锁，需重建题目
 
     private TextView tvProgress, tvSubject, tvQuestion, tvFeedback;
     private LinearLayout optionsBox;
@@ -57,8 +58,31 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         sInstance = this;
-        applyIntent(getIntent());
-        // 本次开机已解锁，则直接放行到真桌面（避免按 Home 重复答题）
+        Intent in = getIntent();
+        applyIntent(in);
+
+        // ★v6★ 开机/待机唤醒：即使进程内 sUnlocked 残留 true，也必须以答题界面启动。
+        // 这是「待机后答题消失」的直接根因：系统按 HOME 拉起本 Activity 时无 extra，
+        // 旧代码看到 sUnlocked=true 就 launchRealHome() 跳桌面了。
+        boolean forced = in != null && in.getBooleanExtra(TimerReceiver.EXTRA_FORCE_RESET, false);
+        if (forced) {
+            sUnlocked = false;
+            StateStore.clearParentMode(this);
+            StateStore.clearScreenOff(this);
+            needsRebuild = false;
+        } else {
+            // 广播未送达时的兜底：若记录到一次足够长的熄屏，视为待机唤醒
+            long offAt = StateStore.getScreenOffAt(this);
+            if (offAt > 0 && System.currentTimeMillis() - offAt >= 2000) {
+                sUnlocked = false;
+                StateStore.clearParentMode(this);
+                StateStore.clearScreenOff(this);
+                cancelNextQuiz(this);
+                needsRebuild = false;
+            }
+        }
+
+        // 本次开机已解锁且不是唤醒事件，才直接放行到真桌面（避免按 Home 重复答题）
         if (sUnlocked) { launchRealHome(); finish(); return; }
         cancelNextQuiz(this);   // 进入答题阶段，取消上次放行时设的 20 分钟闹钟
         buildQuiz();
@@ -67,6 +91,20 @@ public class MainActivity extends Activity {
         setTaskId(getTaskId());
         // 启动守护服务（被 Home/最近任务切走时兜底拉回）
         try { startService(new Intent(this, GuardService.class)); } catch (Exception ignore) { }
+    }
+
+    /**
+     * ★v6★ 开机/待机唤醒时无条件解除放行状态。
+     * 若当时正在答题（未解锁），保留当前题目和进度，只把界面置顶；
+     * 若当时已解锁在看电视，标记 needsRebuild，收到唤醒 Intent 后重新抽题。
+     */
+    static void resetForNewSession(Context c) {
+        boolean wasUnlocked = sUnlocked;
+        sUnlocked = false;
+        sActivityVisible = false;
+        if (wasUnlocked && sInstance != null) sInstance.needsRebuild = true;
+        StateStore.clearParentMode(c);
+        cancelNextQuiz(c);
     }
 
     /**
@@ -95,8 +133,26 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        // 只有携带来源 extra 才是新一次答题；无 extra 的拉回前台不重建题目、不清状态
+        boolean forced = intent != null && intent.getBooleanExtra(TimerReceiver.EXTRA_FORCE_RESET, false);
         String src = intent == null ? null : intent.getStringExtra(TimerReceiver.EXTRA_SOURCE);
+
+        // ★v6★ 开机/待机唤醒：先重置状态，再决定是否重建题目。
+        // 已解锁→重建题目；正在答题→保留题目和进度，只确保置顶。
+        if (forced && TimerReceiver.SOURCE_BOOT.equals(src)) {
+            sUnlocked = false;
+            StateStore.clearParentMode(this);
+            StateStore.clearScreenOff(this);
+            cancelNextQuiz(this);
+            if (current == null || needsRebuild) {
+                buildQuiz();
+                renderQuestion();
+                needsRebuild = false;
+            }
+            bringToFront();
+            return;
+        }
+
+        // 只有携带来源 extra 才是新一次答题；无 extra 的拉回前台不重建题目、不清状态
         if (src == null || src.trim().isEmpty()) return;
         // ★幂等去重★：开机时「系统按 HOME 自动拉起」+「BootReceiver 补拉」会在几秒内
         // 连续到达两个带 boot extra 的启动；定时时 TimerReceiver 也可能重复拉起。
@@ -205,6 +261,7 @@ public class MainActivity extends Activity {
         asked = new ArrayList<>();
         consecutiveWrong = 0;
         waitingWrong = false;
+        needsRebuild = false;
     }
     private List<String> asked;
 
