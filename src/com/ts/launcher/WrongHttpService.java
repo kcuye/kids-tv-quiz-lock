@@ -221,6 +221,24 @@ public class WrongHttpService extends Service {
             } else if (path.equals("/screentime.json")) {
                 body = ScreenTimeStore.today(this).toString().getBytes(StandardCharsets.UTF_8);
                 ctype = "application/json; charset=utf-8";
+            } else if (path.equals("/rebuild")) {
+                String result;
+                if (!IMPORT_TOKEN.equals(formValue(query, "token"))) {
+                    result = "{\"ok\":false,\"msg\":\"bad token\"}";
+                } else {
+                    try {
+                        JSONObject o = new JSONObject(postBody);
+                        String date = o.optString("date");
+                        JSONArray segs = o.optJSONArray("segments");
+                        long activeStart = o.optLong("activeStart", 0);
+                        ScreenTimeStore.replaceDay(this, date, segs, activeStart);
+                        result = "{\"ok\":true,\"msg\":\"rebuilt\"}";
+                    } catch (Throwable t) {
+                        result = "{\"ok\":false,\"msg\":\"bad json: " + t + "\"}";
+                    }
+                }
+                body = result.getBytes(StandardCharsets.UTF_8);
+                ctype = "application/json; charset=utf-8";
             } else if (path.equals("/import")) {
                 String result;
                 if (!IMPORT_TOKEN.equals(formValue(query, "token"))) {

@@ -137,6 +137,36 @@ public final class ScreenTimeStore {
         }
     }
 
+    /**
+     * 覆盖重建某一天的全部时段（用于纠正错误补录）。
+     * 直接替换该日期的段落列表，而非追加。
+     */
+    public static void replaceDay(Context c, String date, JSONArray segments, long activeStart) {
+        synchronized (LOCK) {
+            try {
+                SharedPreferences s = sp(c);
+                JSONObject days;
+                try { days = new JSONObject(s.getString(KEY_DAYS, "{}")); }
+                catch (Throwable t) { days = new JSONObject(); }
+                JSONArray arr = new JSONArray();
+                if (segments != null) {
+                    for (int i = 0; i < segments.length(); i++) {
+                        JSONArray p = segments.optJSONArray(i);
+                        if (p == null || p.length() < 2) continue;
+                        long st = p.optLong(0), en = p.optLong(1);
+                        if (en > st) arr.put(new JSONArray().put(st).put(en));
+                    }
+                }
+                days.put(date, arr);
+                pruneOld(days);
+                android.content.SharedPreferences.Editor ed = s.edit().putString(KEY_DAYS, days.toString());
+                if (activeStart > 0) ed.putLong(KEY_ON_AT, activeStart);
+                else ed.remove(KEY_ON_AT);
+                ed.commit();
+            } catch (Throwable ignore) { }
+        }
+    }
+
     /** 清理超过 7 天的历史 */
     private static void pruneOld(JSONObject days) {
         try {
