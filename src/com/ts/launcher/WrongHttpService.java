@@ -217,6 +217,9 @@ public class WrongHttpService extends Service {
             } else if (path.equals("/api.json")) {
                 body = WrongStore.all(this).toString().getBytes(StandardCharsets.UTF_8);
                 ctype = "application/json; charset=utf-8";
+            } else if (path.equals("/screentime.json")) {
+                body = ScreenTimeStore.today(this).toString().getBytes(StandardCharsets.UTF_8);
+                ctype = "application/json; charset=utf-8";
             } else {
                 body = page(this).getBytes(StandardCharsets.UTF_8);
                 ctype = "text/html; charset=utf-8";
@@ -319,6 +322,13 @@ public class WrongHttpService extends Service {
         h.append(".opt{font-size:14px;color:#555;padding:3px 0}.opt.right{color:#1e8449;font-weight:600}.opt.wrong{color:#c0392b;text-decoration:line-through}");
         h.append(".empty{text-align:center;color:#aaa;padding:60px 0;font-size:16px}");
         h.append(".cnt{background:#fff3e0;color:#e65100;border-radius:4px;padding:1px 8px}");
+        h.append(".st-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:2px}");
+        h.append(".st-title{font-size:16px;font-weight:600;color:#333}");
+        h.append(".st-total{font-size:14px;color:#1a73e8;font-weight:600}");
+        h.append(".st-count{font-size:13px;color:#999}");
+        h.append(".st-empty{color:#aaa;font-size:14px;padding:18px 0 6px}");
+        h.append(".st-chart{width:100%;overflow-x:auto}");
+        h.append(".st-foot{font-size:12px;color:#aaa;margin-top:8px}");
         h.append("</style></head><body><div class=\"wrap\">");
         h.append("<h1>📚 错题本</h1><div class=\"sub\">答题看电视 · 局域网导出 · 共 <b>").append(arr.length()).append("</b> 道错题");
         h.append(" · 家长模式：<b>").append(StateStore.isParentMode(c) ? "已开启" : "未开启").append("</b></div>");
@@ -326,6 +336,7 @@ public class WrongHttpService extends Service {
         h.append("<a class=\"btn\" href=\"/api.json\">查看 JSON</a>");
         h.append("<a class=\"btn\" href=\"/parent\">🔒 家长模式</a>");
         h.append("<a class=\"btn danger\" href=\"/clear?confirm=1\" onclick=\"return confirm('确定清空全部错题？')\">🗑 清空</a></div>");
+        h.append(screenTimeCard(c));
         if (arr.length() == 0) {
             h.append("<div class=\"empty\">还没有错题记录。<br>孩子答错的题目会自动收集到这里。</div>");
         } else {
@@ -360,6 +371,65 @@ public class WrongHttpService extends Service {
             }
         }
         h.append("</div></body></html>");
+        return h.toString();
+    }
+
+    /**
+     * 当日亮屏时长图表卡片：纯内联 SVG，不依赖任何外网 CDN，局域网离线可用。
+     * 数据来自 ScreenTimeStore.today()，每次打开错题页实时生成。
+     */
+    private static String screenTimeCard(Context c) {
+        JSONObject st = ScreenTimeStore.today(c);
+        JSONArray segs = st.optJSONArray("segments");
+        int count = st.optInt("count", 0);
+        String totalLabel = st.optString("totalLabel", "0 分");
+        StringBuilder h = new StringBuilder();
+        h.append("<div class=\"card\">");
+        h.append("<div class=\"st-head\"><span class=\"st-title\">📺 今日亮屏时长</span>");
+        h.append("<span class=\"st-total\">").append(esc(totalLabel)).append("</span>");
+        h.append("<span class=\"st-count\">共 ").append(count).append(" 段</span></div>");
+        if (count == 0 || segs == null || segs.length() == 0) {
+            h.append("<div class=\"st-empty\">暂无亮屏记录，屏幕点亮后自动开始统计。</div>");
+        } else {
+            double maxMin = 0;
+            for (int i = 0; i < segs.length(); i++) {
+                JSONObject s = segs.optJSONObject(i);
+                if (s == null) continue;
+                double m = s.optDouble("minutes", 0);
+                if (m > maxMin) maxMin = m;
+            }
+            int n = segs.length();
+            int rowH = 30;
+            int padTop = 8;
+            int width = 620;
+            int barX = 150;
+            int barMaxW = 380;
+            int height = padTop + n * rowH + 8;
+            h.append("<div class=\"st-chart\"><svg viewBox=\"0 0 ").append(width).append(" ")
+             .append(height).append("\" width=\"100%\" height=\"").append(height)
+             .append("\" role=\"img\" aria-label=\"今日亮屏时长柱状图\">");
+            for (int i = 0; i < n; i++) {
+                JSONObject s = segs.optJSONObject(i);
+                if (s == null) continue;
+                double m = s.optDouble("minutes", 0);
+                boolean active = s.optBoolean("active", false);
+                String label = s.optString("label", "");
+                int y = padTop + i * rowH;
+                int barW = maxMin > 0 ? (int) Math.round(m / maxMin * barMaxW) : 0;
+                if (barW < 2) barW = 2;
+                String fill = active ? "#20a464" : "#1a73e8";
+                h.append("<text x=\"6\" y=\"").append(y + 18).append("\" font-size=\"13\" fill=\"#555\">")
+                 .append(esc(label)).append(active ? " ·进行中" : "").append("</text>");
+                h.append("<rect x=\"").append(barX).append("\" y=\"").append(y + 4)
+                 .append("\" width=\"").append(barW).append("\" height=\"17\" rx=\"4\" fill=\"")
+                 .append(fill).append("\"/>");
+                h.append("<text x=\"").append(barX + barW + 8).append("\" y=\"").append(y + 18)
+                 .append("\" font-size=\"13\" fill=\"#333\">").append(m).append(" 分</text>");
+            }
+            h.append("</svg></div>");
+            h.append("<div class=\"st-foot\">蓝=已完成时段，绿=当前进行中。数据由电视本地记录，每天自动重置。</div>");
+        }
+        h.append("</div>");
         return h.toString();
     }
 

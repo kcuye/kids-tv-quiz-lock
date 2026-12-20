@@ -30,10 +30,12 @@ public class BootReceiver extends BroadcastReceiver {
         if (action == null) return;
 
         if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+            ScreenTimeStore.markOff(context);            // 亮屏统计：落一段
             StateStore.markScreenOff(context);
             return;
         }
         if (Intent.ACTION_SCREEN_ON.equals(action)) {
+            ScreenTimeStore.markOn(context);             // 亮屏统计：记起点
             long offAt = StateStore.getScreenOffAt(context);
             if (offAt <= 0) return;                       // 无熄屏记录，不是待机唤醒
             if (System.currentTimeMillis() - offAt < STANDBY_THRESHOLD_MS) return;

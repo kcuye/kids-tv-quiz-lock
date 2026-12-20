@@ -13,6 +13,8 @@ public class AppCtx extends Application {
     @Override public void onCreate() {
         super.onCreate();
         ctx = getApplicationContext();
+        // 亮屏统计：进程启动时若屏幕正亮，补记起点（开机后的 SCREEN_ON 广播不会重发）
+        ScreenTimeStore.markResumeIfScreenOn(ctx);
         // 进程一旦启动（开机被系统绑定服务 / 广播 / 手动点开），立即把无障碍列表补回，
         // 抵消小爱语音、karaoke 等系统服务开机时的 flattenToString 覆盖。
         KidsAccessibilityService.healAccessibilityList(ctx);

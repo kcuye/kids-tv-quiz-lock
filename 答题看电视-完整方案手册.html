@@ -125,6 +125,7 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:20px 26px 40p
     <div class="badges">
       <span class="badge g">● 已落地并验证通过</span>
       <span class="badge g">v6：待机唤醒必回答题（修复答题消失）</span>
+      <span class="badge g">v7：错题页内嵌当日亮屏时长图表</span>
       <span class="badge g">v5：开机答题去重（修复答两次）</span>
       <span class="badge g">v4：按场景放行 + 家长模式免答题</span>
       <span class="badge g">v2：常驻错题服务 + 答错学习 + 连错重置</span>
@@ -244,13 +245,14 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:20px 26px 40p
     <tr><th>组件</th><th>类型</th><th>职责</th></tr>
     <tr><td><code>MainActivity</code></td><td>Activity</td><td>答题主界面。5 题放行、随机出题、遥控器高亮与防抖、防返回/Home/最近任务绕过、20 分钟闹钟的取消与设置、答错记录入库。</td></tr>
     <tr><td><code>BootReceiver</code></td><td>Receiver</td><td>开机 / 重启 / 待机唤醒统一入口：无条件重置放行状态、取消旧闹钟、发带 <code>force_reset</code> 的 Intent 强制置顶答题界面；先校验自己是当前选定 HOME 才动作。</td></tr>
-    <tr><td><code>ScreenReceiver</code></td><td>Receiver</td><td><strong>v6 新增</strong>。单独接收 <code>SCREEN_OFF</code>/<code>SCREEN_ON</code>（不套 BOOT 权限），配合 AppCtx 的动态注册，熄屏超过 2 秒的唤醒视为待机，重新锁定并要求答题。</td></tr>
+    <tr><td><code>ScreenReceiver</code></td><td>Receiver</td><td><strong>v6 新增</strong>。单独接收 <code>SCREEN_OFF</code>/<code>SCREEN_ON</code>（不套 BOOT 权限），配合 AppCtx 的动态注册，熄屏超过 2 秒的唤醒视为待机，重新锁定并要求答题。<strong>v7</strong>：亮灭屏同时驱动 <code>ScreenTimeStore</code> 记录亮屏时段。</td></tr>
     <tr><td><code>TimerReceiver</code></td><td>Receiver</td><td>收到 20 分钟闹钟后重置解锁态、启动守护服务、把答题界面拉回前台。</td></tr>
     <tr><td><code>GuardService</code></td><td>Service</td><td>前台看门狗。未解锁且界面不在前台时，用 <code>moveTaskToFront</code> 拉回答题界面；周期自愈无障碍列表。</td></tr>
     <tr><td><code>KidsAccessibilityService</code></td><td>无障碍服务</td><td>系统开机时绑定它，作为保底拉起链路；自愈被系统覆盖的无障碍列表。能力位为 0，不监听不做任何操作。</td></tr>
-    <tr><td><code>AppCtx</code></td><td>Application</td><td>进程启动时自愈无障碍列表、启动局域网错题 HTTP 服务，并<strong>动态注册</strong>亮灭屏接收器，兜底 Android 9 对静态隐式广播的限制。</td></tr>
+    <tr><td><code>AppCtx</code></td><td>Application</td><td>进程启动时自愈无障碍列表、启动局域网错题 HTTP 服务，并<strong>动态注册</strong>亮灭屏接收器，兜底 Android 9 对静态隐式广播的限制。<strong>v7</strong>：进程启动补记亮屏起点。</td></tr>
     <tr><td><code>WrongStore</code></td><td>工具类</td><td>错题存取。SharedPreferences 存 JSON 数组，按题干去重并累加错误次数。</td></tr>
-    <tr><td><code>WrongHttpService</code></td><td>Service</td><td>局域网 HTTP 服务，端口 8765，提供错题网页 / CSV / JSON / 清空。</td></tr>
+    <tr><td><code>ScreenTimeStore</code></td><td>存储</td><td><strong>v7 新增</strong>。按天把亮灭屏时段持久化到 SharedPreferences（<code>kidslock_screentime</code>），跨午夜自动拆分，只保留最近 7 天；提供当日时段与总时长查询。</td></tr>
+    <tr><td><code>WrongHttpService</code></td><td>Service</td><td>局域网 HTTP 服务，端口 8765，提供错题网页 / CSV / JSON / 清空；<strong>v7</strong> 新增 <code>/screentime.json</code> 并在错题页顶部内嵌当日亮屏时长 SVG 柱状图。</td></tr>
     <tr><td><code>KidsIME</code></td><td>输入法</td><td>探索冷启动的历史遗留，当前不作为默认输入法、不生效、无副作用。可忽略。</td></tr>
   </table>
 
@@ -300,14 +302,17 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:20px 26px 40p
 
   <h3>4.7 错题本 + 局域网导出</h3>
   <p>孩子每答错一题，<code>choose()</code> 的答错分支调用 <code>WrongStore.addWrong()</code>，记录：科目、题干、四个选项、正确答案、孩子选错的答案、错误次数、最近时间。同一题反复错只记一条、累加次数。用 SharedPreferences（<code>kidslock_wrong</code>）同步 <code>commit()</code> 落盘，关机重启不丢。</p>
-  <p><code>WrongHttpService</code> 在进程启动时由 AppCtx 拉起，用 ServerSocket 监听本机局域网 IPv4 的 8765 端口，提供四个路由：</p>
+  <p><code>WrongHttpService</code> 在进程启动时由 AppCtx 拉起，用 ServerSocket 监听本机局域网 IPv4 的 8765 端口，提供五个路由：</p>
   <table>
     <tr><th>路径</th><th>功能</th></tr>
-    <tr><td><code>/</code></td><td>错题表格网页，正确答案标绿、孩子错选标红加删除线，手机/电脑自适应</td></tr>
+    <tr><td><code>/</code></td><td>错题表格网页，正确答案标绿、孩子错选标红加删除线，手机/电脑自适应；<strong>v7 顶部内嵌「今日亮屏时长」图表</strong></td></tr>
     <tr><td><code>/export.csv</code></td><td>下载 CSV（带 UTF-8 BOM，Excel 直接打开不乱码）</td></tr>
     <tr><td><code>/api.json</code></td><td>JSON 原始数据，便于程序化处理</td></tr>
+    <tr><td><code>/screentime.json</code></td><td><strong>v7 新增</strong>：当日亮屏时段与总时长（date / count / totalMinutes / totalLabel / segments）</td></tr>
     <tr><td><code>/clear?confirm=1</code></td><td>清空全部错题（网页上有带确认的按钮）</td></tr>
   </table>
+  <div class="ok"><b>v7：错题页内嵌「今日亮屏时长」图表</b>
+  电视端 <code>ScreenTimeStore</code> 常驻记录亮灭屏时段：亮屏记起点、灭屏落一段，跨午夜自动拆分到两天，只保留最近 7 天。错题网页每次打开都实时读当天数据，用<strong>纯内联 SVG</strong> 画横向柱状图（蓝=已完成时段、绿=当前进行中），不依赖任何外网 CDN，局域网离线可用；也可直接读 <code>/screentime.json</code>。这样每天自动统计、无需手工抓取。注意：统计从安装 v7 起算，安装前时段无法追溯；shell 无法伪造 <code>SCREEN_ON/OFF</code> 广播（被系统拒绝），真机靠物理亮灭屏触发。</div>
   <div class="warn"><b>安卓网络坑（已修复，改动前请勿回退）</b>
   ① 直接 <code>new InetSocketAddress(PORT)</code> 在这台电视上会建 IPv6 通配 socket，IPv4 客户端能连上但收发不了数据（curl 返回 HTTP 000）→ 用 <code>InetAddress.getByAddress(new byte[]{0,0,0,0})</code> 强制 IPv4。<br>
   ② <code>onCreate</code> 和 <code>onStartCommand</code> 都会调 startServer，第二个线程 bind 失败会把 <code>running</code> 置 false，导致第一个线程的 accept 循环退出，socket 残留 LISTEN 却无人处理 → 加 <code>synchronized</code> + <code>starting</code> 标志 + 局部 ServerSocket 变量。<br>
@@ -357,14 +362,15 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:20px 26px 40p
     <tr><td><code>Questions.java</code></td><td>1000 道题的数据（由 gen_questions.py 生成），含 Q 数据结构</td></tr>
     <tr><td><code>MainActivity.java</code></td><td>答题主逻辑（380 行），含全部常量、放行、防绕过、高亮、闹钟</td></tr>
     <tr><td><code>BootReceiver.java</code></td><td>开机/待机唤醒统一入口：重置解锁态 + 强制置顶答题 + isSelectedHome 校验</td></tr>
-    <tr><td><code>ScreenReceiver.java</code></td><td>v6 新增：亮灭屏接收器（复用 BootReceiver 逻辑，不带 BOOT 权限）</td></tr>
+    <tr><td><code>ScreenReceiver.java</code></td><td>v6 新增：亮灭屏接收器（复用 BootReceiver 逻辑，不带 BOOT 权限）；v7 驱动亮屏统计</td></tr>
+    <tr><td><code>ScreenTimeStore.java</code></td><td>v7 新增：按天持久化亮屏时段，跨午夜拆分，提供当日统计</td></tr>
     <tr><td><code>TimerReceiver.java</code></td><td>20 分钟闹钟到点处理，携带 source=timer 与答题前前台应用信息</td></tr>
     <tr><td><code>StateStore.java</code></td><td>v4 新增：家长模式开关 + 最近前台窗口记录；v6 新增熄屏时刻记录（SharedPreferences <code>kidslock_state</code>）</td></tr>
     <tr><td><code>GuardService.java</code></td><td>前台看门狗 + 无障碍列表自愈</td></tr>
     <tr><td><code>KidsAccessibilityService.java</code></td><td>无障碍服务 + healAccessibilityList() + 记录最近前台窗口供答题后返回</td></tr>
     <tr><td><code>AppCtx.java</code></td><td>Application：进程启动自愈 + 启动 HTTP 服务 + v6 动态注册亮灭屏接收器</td></tr>
     <tr><td><code>WrongStore.java</code></td><td>错题存储（SharedPreferences + JSON）</td></tr>
-    <tr><td><code>WrongHttpService.java</code></td><td>局域网 HTTP 导出服务 + 家长模式 <code>/parent</code> 路由</td></tr>
+    <tr><td><code>WrongHttpService.java</code></td><td>局域网 HTTP 导出服务 + 家长模式 <code>/parent</code> 路由 + v7 亮屏图表 <code>/screentime.json</code></td></tr>
     <tr><td><code>KidsIME.java</code></td><td>输入法探索遗留，当前不生效，可删除但无需动</td></tr>
   </table>
   <p>资源文件：<code>res/xml/accessibility_config.xml</code>、<code>res/xml/input_method.xml</code>、<code>res/values/strings.xml</code>。相关脚本：<code>build_home.sh</code>（编译）、<code>gen_questions.py</code>（生成题库）、<code>D:\android-build\auto_answer_home.py</code>（自动答题测试，题库路径指向新版）。</p>
@@ -480,6 +486,7 @@ adb shell pm uninstall com.ts.launcher        <span class="c"># 如需彻底卸�
     <tr><td>ADB 连不上 / unauthorized</td><td>重启后开关被重置 → 到设置重开；弹窗不显示 → 停掉后台 connect 循环，<code>kill-server</code> 后重连，弹窗需在 ADB 设置页前台。</td></tr>
     <tr><td>错题网页打不开（HTTP 000）</td><td>服务绑定到了 IPv6 socket 或重复启动。确认用的是修复版（绑定实际 IPv4 + synchronized）；确认进程未被 force-stop；电脑代理绕过内网。</td></tr>
     <tr><td>CSV 打开中文乱码</td><td>确认用修复版（CSV 带 UTF-8 BOM）；用 Excel 而非记事本打开。</td></tr>
+    <tr><td>亮屏时长图表为空 / 只有安装后一段</td><td>统计从安装 v7 起算，安装前的时段无法追溯；屏幕点亮后自动开始记录，每天 0 点自动重置。可访问 <code>/screentime.json</code> 看原始数据。shell 用 <code>am broadcast SCREEN_ON/OFF</code> 会被系统拒绝，需真实按遥控器亮灭屏才会落段。</td></tr>
     <tr><td>覆盖安装失败</td><td>签名不一致或包名冲突。始终用同一 <code>debug.keystore</code> 签名；旧包 com.example.kidslock 若残留先卸载。</td></tr>
     <tr><td>开启「TV 纯净版 / 极简系统」后异常</td><td>已知该切换会重置 HOME 等设置。实测答题锁经受住了切换；若异常按第一条重设 HOME 即可。</td></tr>
   </table>
